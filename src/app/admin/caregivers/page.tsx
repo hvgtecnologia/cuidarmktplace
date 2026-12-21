@@ -1,6 +1,8 @@
-import { createClient } from '@/lib/supabase/server'
+import * as caregiverRepo from '@/server/domain/caregivers/caregivers.repository'
 import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
+import { VerificationMethodCell } from '@/components/admin/VerificationMethodCell'
+import * as profilesRepo from '@/server/domain/profiles/profiles.repository'
 import { Button } from '@/components/ui/button'
 import { Icons } from '@/components/icons'
 
@@ -28,19 +30,10 @@ const LEVEL_LABEL: Record<string, string> = {
 }
 
 export default async function AdminCaregiversPage() {
-  const supabase = createClient()
-
-  const { data: caregivers } = await supabase
-    .from('caregiver_profiles')
-    .select(`
-      id, user_id, level, hourly_rate, city, state, rating_average, rating_count,
-      jobs_completed, verification_status, is_pro, is_featured, created_at,
-      profiles:user_id (full_name, avatar_url, phone)
-    `)
-    .order('created_at', { ascending: false })
-    .limit(50)
-
-  const items = caregivers || []
+  const items = (await caregiverRepo.findAllForAdmin(50)) ?? []
+  // Telefone saiu do embed: profiles tem GRANT por coluna e nem o admin lê
+  // phone direto da tabela. A view profile_contact é o caminho.
+  const contacts = await profilesRepo.findContactsForAdmin(items.map((c) => c.user_id as string))
   const byStatus = {
     approved: items.filter((c) => c.verification_status === 'approved').length,
     pending: items.filter((c) => c.verification_status === 'pending').length,
@@ -84,6 +77,7 @@ export default async function AdminCaregiversPage() {
               <th className="text-right px-5 py-3">Hora</th>
               <th className="text-center px-5 py-3">Rating</th>
               <th className="text-center px-5 py-3">Status</th>
+              <th className="text-center px-5 py-3">Verificação</th>
               <th className="px-5 py-3"></th>
             </tr>
           </thead>
@@ -111,7 +105,7 @@ export default async function AdminCaregiversPage() {
                           {c.is_pro && <Badge variant="outline" className="ml-1.5 text-[9px] px-1 py-0 bg-primary/10 text-primary border-primary/30">PRO</Badge>}
                           {c.is_featured && <Badge variant="outline" className="ml-1.5 text-[9px] px-1 py-0 bg-highlight/20 text-foreground border-highlight">DESTAQUE</Badge>}
                         </Link>
-                        <div className="text-xs text-muted-foreground">{prof?.phone || '—'}</div>
+                        <div className="text-xs text-muted-foreground">{contacts.get(c.user_id as string)?.phone || '—'}</div>
                       </div>
                     </div>
                   </td>
@@ -129,6 +123,14 @@ export default async function AdminCaregiversPage() {
                     <Badge variant="outline" className={`text-xs ${STATUS_BADGE[c.verification_status] || ''}`}>
                       {STATUS_LABEL[c.verification_status] || c.verification_status}
                     </Badge>
+                  </td>
+                  <td className="px-5 py-4">
+                    <VerificationMethodCell
+                      caregiverUserId={c.user_id}
+                      status={c.verification_status}
+                      method={c.verification_method as 'online' | 'in_person' | null}
+                      setAt={c.verification_method_at as string | null}
+                    />
                   </td>
                   <td className="px-5 py-4 text-right">
                     <Link href={`/caregiver/${c.user_id}`}>

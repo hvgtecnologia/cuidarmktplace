@@ -129,3 +129,87 @@ export const SCHEDULES = [
 export type CaregiverLevel = typeof CAREGIVER_LEVELS[number]['value']
 export type ServiceModality = typeof SERVICE_MODALITIES[number]['value']
 export type ServiceCategory = typeof SERVICE_CATEGORIES[number]['value']
+
+/**
+ * Funções que um profissional pode oferecer. Um perfil pode ter mais de uma:
+ * a mesma pessoa pode cuidar e dirigir.
+ *
+ * Os valores batem com a coluna caregiver_profiles.services (text[]).
+ */
+export const PROFESSIONAL_SERVICES = [
+  {
+    value: 'care',
+    label: 'Cuidados',
+    description: 'Acompanhamento, higiene, medicação e rotina do idoso.',
+  },
+  {
+    value: 'driving',
+    label: 'Transporte',
+    description: 'Levar e buscar em consultas, exames e compromissos.',
+  },
+] as const
+
+export type ProfessionalService = typeof PROFESSIONAL_SERVICES[number]['value']
+
+export const DRIVER_LICENSE_CATEGORIES = [
+  { value: 'B', label: 'B — carro' },
+  { value: 'AB', label: 'AB — carro e moto' },
+  { value: 'C', label: 'C — carga' },
+  { value: 'D', label: 'D — transporte de passageiros' },
+  { value: 'E', label: 'E — combinação de veículos' },
+] as const
+
+/**
+ * Tarefas que o profissional topa fazer além do cuidado em si.
+ *
+ * Decidido na reunião de 10/12/2026: a família quer saber de antemão quem
+ * prepara refeição, quem acompanha em consulta, etc. Os valores batem com a
+ * coluna caregiver_profiles.extras (text[]).
+ */
+export const CAREGIVER_EXTRAS = [
+  { value: 'meals', label: 'Preparo de refeições' },
+  { value: 'light_cleaning', label: 'Limpeza leve do ambiente' },
+  { value: 'laundry', label: 'Lavar e organizar roupas' },
+  { value: 'appointments', label: 'Acompanhar em consultas' },
+  { value: 'errands', label: 'Compras e farmácia' },
+  { value: 'pets', label: 'Cuidar de animais de estimação' },
+  { value: 'exercises', label: 'Apoio em exercícios' },
+  { value: 'tech_help', label: 'Ajuda com telefone e videochamada' },
+] as const
+
+export type CaregiverExtra = typeof CAREGIVER_EXTRAS[number]['value']
+
+/**
+ * Como a família combina de pagar o cuidador.
+ *
+ * O dinheiro do serviço NÃO passa pela plataforma — isto é só a combinação,
+ * declarada no convite para o cuidador saber antes de aceitar.
+ */
+export const SETTLEMENT_METHODS = [
+  { value: 'pix', label: 'Pix' },
+  { value: 'cash', label: 'Dinheiro em espécie' },
+  { value: 'transfer', label: 'Transferência bancária' },
+  { value: 'to_agree', label: 'A combinar' },
+] as const
+
+export type SettlementMethod = typeof SETTLEMENT_METHODS[number]['value']
+
+/**
+ * Onde o cuidador emite a certidão de antecedentes criminais.
+ *
+ * A federal (Polícia Federal) vale para qualquer estado; a da SSP-SP só sai
+ * online para quem tem RG emitido em São Paulo — quem é de outro estado
+ * precisa ir ao Poupatempo. Por isso as duas aparecem.
+ */
+export const BACKGROUND_CHECK_LINKS = [
+  {
+    label: 'Certidão federal (Polícia Federal)',
+    href: 'https://www.gov.br/pt-br/servicos/emitir-certidao-de-antecedentes-criminais',
+    note: 'Gratuita, vale 90 dias, aceita RG de qualquer estado.',
+  },
+  {
+    label: 'Atestado estadual (SSP-SP)',
+    href: 'https://www.ssp.sp.gov.br/servicos/atestado-de-antecedentes-criminais',
+    note: 'Gratuito. Online só com RG emitido em São Paulo.',
+  },
+] as const

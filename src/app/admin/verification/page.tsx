@@ -1,8 +1,12 @@
-import { createClient } from '@/lib/supabase/server'
+import * as caregiverRepo from '@/server/domain/caregivers/caregivers.repository'
 import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Icons } from '@/components/icons'
+import { VerificationActions } from './VerificationActions'
+import { DocumentReviewList } from '@/components/admin/DocumentReviewList'
+import * as documentsRepo from '@/server/domain/caregivers/documents.repository'
+import * as profilesRepo from '@/server/domain/profiles/profiles.repository'
 
 export const metadata = { title: 'Verificação · Admin' }
 
@@ -14,19 +18,16 @@ const LEVEL_LABEL: Record<string, string> = {
 }
 
 export default async function AdminVerificationPage() {
-  const supabase = createClient()
+  const items = (await caregiverRepo.findPendingVerification()) ?? []
+  const contacts = await profilesRepo.findContactsForAdmin(items.map((c) => c.user_id as string))
 
-  const { data: pending } = await supabase
-    .from('caregiver_profiles')
-    .select(`
-      id, user_id, level, coren_number, years_experience, certifications, created_at, verification_status,
-      profiles:user_id (full_name, avatar_url, phone)
-    `)
-    .in('verification_status', ['pending', 'in_review'])
-    .order('created_at', { ascending: true })
-    .limit(50)
-
-  const items = pending || []
+  // Documentos de cada um na fila. A policy de admin já exclui os vencidos,
+  // então o que não aparecer aqui é porque passou dos 7 dias (ou nunca veio).
+  const docsByCaregiver = new Map(
+    await Promise.all(
+      items.map(async (c) => [c.user_id, await documentsRepo.findForReview(c.user_id)] as const)
+    )
+  )
 
   return (
     <div className="p-8 lg:p-10 max-w-5xl mx-auto">
@@ -44,7 +45,7 @@ export default async function AdminVerificationPage() {
         {items.length === 0 ? (
           <div className="bg-card border border-dashed border-border rounded-2xl p-12 text-center">
             <Icons.check className="w-12 h-12 mx-auto text-secondary mb-3" />
-            <h3 className="text-xl font-semibold mb-1">Tudo em dia! 🎉</h3>
+            <h3 className="text-xl font-semibold mb-1">Tudo em dia</h3>
             <p className="text-muted-foreground">Nenhum cuidador aguardando verificação no momento.</p>
           </div>
         ) : (
@@ -71,7 +72,7 @@ export default async function AdminVerificationPage() {
                       </Badge>
                     </div>
                     <p className="text-sm text-muted-foreground mt-0.5">
-                      {LEVEL_LABEL[c.level] || c.level} · {c.years_experience} anos · {prof?.phone || 'sem telefone'}
+                      {LEVEL_LABEL[c.level] || c.level} · {c.years_experience} anos · {contacts.get(c.user_id as string)?.phone || 'sem telefone'}
                     </p>
                     {c.coren_number && (
                       <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-md bg-secondary/10 text-secondary">
@@ -98,12 +99,11 @@ export default async function AdminVerificationPage() {
                     <Link href={`/caregiver/${c.user_id}`}>
                       <Button variant="outline" className="w-full">Ver perfil</Button>
                     </Link>
-                    <Button className="w-full bg-emerald-600 hover:bg-emerald-700">
-                      <Icons.check className="w-4 h-4 mr-1.5" /> Aprovar
-                    </Button>
-                    <Button variant="outline" className="w-full text-destructive border-destructive/30 hover:bg-destructive/10">
-                      Recusar
-                    </Button>
+                    <VerificationActions
+                      caregiverUserId={c.user_id}
+                      caregiverName={prof?.full_name || 'Cuidador'}
+                    />
+                    <DocumentReviewList documents={docsByCaregiver.get(c.user_id) ?? []} />
                   </div>
                 </div>
               </div>

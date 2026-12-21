@@ -8,18 +8,22 @@ import { Icons } from '@/components/icons'
 import {
   uploadDocumentAction, removeDocumentAction, getDocumentUrlAction,
 } from '@/server/actions/document.actions'
+import { BACKGROUND_CHECK_LINKS } from '@/constants/care-tags'
+
+export type DocumentKind = 'rg' | 'certificate' | 'background_check'
 
 export type DocumentItem = {
   id: string
-  kind: 'rg' | 'certificate'
+  kind: DocumentKind
   storage_path: string
   uploaded_at: string
   expires_at: string
 }
 
-const KIND_LABEL: Record<DocumentItem['kind'], string> = {
+const KIND_LABEL: Record<DocumentKind, string> = {
   rg: 'RG ou CNH',
   certificate: 'Certificado do curso',
+  background_check: 'Antecedentes criminais',
 }
 
 function daysLeft(expiresAt: string) {
@@ -94,7 +98,7 @@ function Row({ doc, onChanged }: { doc: DocumentItem; onChanged: () => void }) {
 export function DocumentUploader({ documents }: { documents: DocumentItem[] }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
-  const [kind, setKind] = useState<DocumentItem['kind']>('certificate')
+  const [kind, setKind] = useState<DocumentKind>('certificate')
   const inputRef = useRef<HTMLInputElement>(null)
 
   function handleFile(file: File) {
@@ -126,7 +130,7 @@ export function DocumentUploader({ documents }: { documents: DocumentItem[] }) {
       </div>
 
       <div className="flex gap-2">
-        {(['certificate', 'rg'] as const).map((k) => (
+        {(['certificate', 'rg', 'background_check'] as const).map((k) => (
           <button
             key={k}
             type="button"
@@ -140,6 +144,28 @@ export function DocumentUploader({ documents }: { documents: DocumentItem[] }) {
           </button>
         ))}
       </div>
+
+      {/* Onde emitir a certidão — só aparece quando é disso que se trata,
+          para não poluir o envio dos outros documentos. */}
+      {kind === 'background_check' && (
+        <div className="rounded-xl border border-border bg-background p-3 space-y-2.5">
+          <p className="text-xs font-semibold">Não tem a certidão? Emita gratuitamente:</p>
+          {BACKGROUND_CHECK_LINKS.map((link) => (
+            <div key={link.href}>
+              <a
+                href={link.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs font-medium text-primary hover:underline inline-flex items-center gap-1"
+              >
+                {link.label}
+                <Icons.arrowRight className="w-3 h-3" />
+              </a>
+              <p className="text-[11px] text-muted-foreground">{link.note}</p>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div>
         <input

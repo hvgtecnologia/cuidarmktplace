@@ -1307,3 +1307,525 @@ $$;
 
 REVOKE ALL ON FUNCTION public.review_caregiver_verification(uuid, verification_status, text, verification_method) FROM public, anon;
 GRANT EXECUTE ON FUNCTION public.review_caregiver_verification(uuid, verification_status, text, verification_method) TO authenticated;
+
+-- ===========================================================================
+-- PLANOS: 30 DIAS DE TESTE, COTA NO GRATUITO E TRÊS FAIXAS PAGAS
+-- (decisões da reunião de 10/12/2026)
+-- ===========================================================================
+--
+-- Antes: "sem plano ativo não aceita convite nenhum".
+-- Agora: todo cuidador nasce com 30 dias de acesso completo; depois disso o
+-- gratuito permite 3 convites aceitos por mês. As três faixas pagas (39/59/79)
+-- dão volume ilimitado e disputam POSIÇÃO NA VITRINE.
+
+-- ---- Nível do plano como número ---------------------------------------------
+-- Três faixas pagas não cabem no enum plan_tier, que só tem 'pro' e 'premium'.
+-- Em vez de mexer no enum (ALTER TYPE ADD VALUE tem restrição de transação e
+-- quebraria a idempotência deste arquivo), o nível vira um inteiro:
+--   0 = gratuito   1 = R$ 39   2 = R$ 59   3 = R$ 79
+-- Ordenar por número também deixa faixas futuras triviais.
+ALTER TABLE public.payment_products ADD COLUMN IF NOT EXISTS grants_rank smallint NOT NULL DEFAULT 0;
+ALTER TABLE public.subscriptions    ADD COLUMN IF NOT EXISTS plan_rank   smallint NOT NULL DEFAULT 0;
+
+-- ---- Catálogo novo ----------------------------------------------------------
+-- Os planos antigos (R$ 99 / R$ 267) saem de circulação, mas NÃO são apagados:
+-- payments já emitidos referenciam product_code. Ficam inativos.
+UPDATE public.payment_products SET is_active = false
+  WHERE code IN ('subscription_monthly', 'subscription_quarterly');
+
+INSERT INTO public.payment_products (code, label, amount_cents, grants_plan, grants_months, grants_rank, is_active) VALUES
+  ('plano_essencial', 'Essencial', 3900, 'pro',     1, 1, true),
+  ('plano_avancado',  'Avançado',  5900, 'pro',     1, 2, true),
+  ('plano_destaque',  'Destaque',  7900, 'premium', 1, 3, true)
+ON CONFLICT (code) DO UPDATE
+  SET label         = EXCLUDED.label,
+      amount_cents  = EXCLUDED.amount_cents,
+      grants_plan   = EXCLUDED.grants_plan,
+      grants_months = EXCLUDED.grants_months,
+      grants_rank   = EXCLUDED.grants_rank,
+      is_active     = EXCLUDED.is_active;
+
+-- ---- 30 dias de teste no cadastro -------------------------------------------
+-- Criado junto com o perfil, e só para cuidador: família não paga nada, então
+-- assinatura para ela não significaria coisa alguma.
+--
+-- status 'trialing' em vez de 'active' para que o relatório saiba distinguir
+-- quem está testando de quem pagou. plan_rank fica 0: o teste dá volume
+-- ilimitado, mas NÃO compra posição na vitrine — isso é das faixas pagas.
+-- handle_new_user JÁ insere a assinatura do cuidador (status 'inactive').
+-- Um gatilho separado aqui dependeria da ordem das instruções dentro dela
+-- para vencer o ON CONFLICT DO NOTHING — frágil. Então o teste é concedido
+-- atualizando a linha que ela cria, logo após o cadastro.
+--
+-- Vale para quem se cadastrar daqui em diante E para quem já existe sem nunca
+-- ter pago: a reunião definiu 30 dias para todo mundo no lançamento.
+UPDATE public.subscriptions s
+SET status = 'trialing',
+    current_period_end = now() + interval '30 days'
+FROM public.profiles p
+WHERE p.id = s.user_id
+  AND p.role = 'caregiver'
+  AND s.status = 'inactive'
+  AND s.current_period_end IS NULL;
+
+-- E o cadastro novo já nasce em teste.
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+RETURNS TRIGGER AS $$
+DECLARE
+  v_requested text := NEW.raw_user_meta_data->>'role';
+  v_role user_role;
+BEGIN
+  -- raw_user_meta_data vem do cliente no signUp(), portanto NÃO é confiável:
+  -- um POST com role=admin criaria um administrador. Só 'caregiver' e
+  -- 'family' são aceitos; qualquer outra coisa cai em 'family'.
+  v_role := CASE
+    WHEN v_requested = 'caregiver' THEN 'caregiver'::user_role
+    ELSE 'family'::user_role
+  END;
+
+  INSERT INTO public.profiles (id, full_name, role)
+  VALUES (
+    NEW.id,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
+    v_role
+  )
+  ON CONFLICT (id) DO NOTHING;
+
+  IF v_role = 'caregiver' THEN
+    INSERT INTO public.caregiver_profiles (user_id) VALUES (NEW.id) ON CONFLICT DO NOTHING;
+    -- 30 dias de acesso completo. plan_rank fica 0: o teste dá volume
+    -- ilimitado, mas não compra posição na vitrine.
+    INSERT INTO public.subscriptions (user_id, plan, status, current_period_end, plan_rank)
+    VALUES (NEW.id, 'free', 'trialing', now() + interval '30 days', 0)
+    ON CONFLICT (user_id) DO NOTHING;
+  END IF;
+
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+-- ---- Quanto o cuidador ainda pode aceitar neste mês --------------------------
+-- 'trialing' e 'active' dentro do prazo = sem limite (devolve NULL).
+-- Fora disso, sobra o que resta de FREE_MONTHLY_MATCHES.
+CREATE OR REPLACE FUNCTION public.caregiver_match_allowance(p_caregiver uuid)
+RETURNS TABLE (unlimited boolean, used int, allowance int)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  WITH sub AS (
+    SELECT s.status, s.current_period_end
+    FROM public.subscriptions s
+    WHERE s.user_id = p_caregiver
+  ),
+  liberado AS (
+    SELECT EXISTS (
+      SELECT 1 FROM sub
+      WHERE status IN ('active', 'trialing')
+        AND (current_period_end IS NULL OR current_period_end > now())
+    ) AS ok
+  ),
+  consumidos AS (
+    -- Conta pelo ACEITE, não pelo convite recebido: o cuidador não controla
+    -- quantos convites chegam, mas controla quantos aceita.
+    SELECT count(*)::int AS n
+    FROM public.matches m
+    WHERE m.caregiver_id = p_caregiver
+      AND m.status IN ('accepted', 'completed')
+      AND m.updated_at >= date_trunc('month', now())
+  )
+  SELECT
+    liberado.ok,
+    consumidos.n,
+    CASE WHEN liberado.ok THEN NULL ELSE GREATEST(3 - consumidos.n, 0) END
+  FROM liberado, consumidos;
+$$;
+
+-- No Postgres, CREATE FUNCTION já concede EXECUTE a PUBLIC. Sem o REVOKE
+-- abaixo, o GRANT seguinte é decorativo e qualquer visitante não logado
+-- consultaria a cota de QUALQUER cuidador por uuid — quantos atendimentos
+-- aceitou no mês e se tem plano ativo.
+REVOKE ALL ON FUNCTION public.caregiver_match_allowance(uuid) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.caregiver_match_allowance(uuid) TO authenticated;
+
+-- ---- A cota é garantida no BANCO --------------------------------------------
+-- Checar só no server action não bastaria: matches_update_involved permite ao
+-- cuidador dar PATCH direto em /rest/v1/matches e aceitar quantos quiser.
+-- O gatilho abaixo roda independentemente de por onde veio o UPDATE.
+CREATE OR REPLACE FUNCTION public.enforce_match_quota()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_unlimited boolean;
+  v_allowance int;
+BEGIN
+  -- Só interessa a TRANSIÇÃO para aceito. Recusar, cancelar ou concluir não
+  -- consome cota, e reprocessar uma linha já aceita não pode cobrar de novo.
+  IF NEW.status <> 'accepted' OR OLD.status = 'accepted' THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT unlimited, allowance INTO v_unlimited, v_allowance
+  FROM public.caregiver_match_allowance(NEW.caregiver_id);
+
+  IF v_unlimited THEN
+    RETURN NEW;
+  END IF;
+
+  IF COALESCE(v_allowance, 0) <= 0 THEN
+    RAISE EXCEPTION 'MATCH_QUOTA_EXCEEDED'
+      USING HINT = 'Limite de 3 atendimentos por mês no plano gratuito.';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS matches_quota ON public.matches;
+CREATE TRIGGER matches_quota BEFORE UPDATE ON public.matches
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_match_quota();
+
+-- ---- confirm_payment passa a gravar a faixa ---------------------------------
+-- Sem isto o pagamento liberaria o plano mas não a posição na vitrine.
+UPDATE public.subscriptions s
+SET plan_rank = COALESCE(
+  (SELECT pp.grants_rank FROM public.payment_products pp
+    WHERE pp.grants_plan = s.plan AND pp.is_active ORDER BY pp.grants_rank DESC LIMIT 1), 0)
+WHERE s.status = 'active' AND s.plan_rank = 0 AND s.plan <> 'free';
+
+-- ===========================================================================
+-- AS DUAS FUNÇÕES DE PAGAMENTO
+-- ===========================================================================
+-- A aplicação chama as duas por RPC desde que a camada de pagamento foi
+-- escrita, mas elas nunca entraram neste arquivo — o checkout quebraria no
+-- primeiro clique com "function does not exist".
+
+-- ---- Abrir a cobrança -------------------------------------------------------
+-- O VALOR NÃO É PARÂMETRO: sai de payment_products. Se viajasse do navegador,
+-- dava para assinar o plano de R$ 79 por um centavo.
+CREATE OR REPLACE FUNCTION public.create_payment_intent(
+  p_product_code text,
+  p_method        payment_method,
+  p_provider      payment_provider
+)
+RETURNS TABLE (id uuid, amount_cents integer, currency text, description text)
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_user    uuid := auth.uid();
+  v_product public.payment_products%ROWTYPE;
+  v_id      uuid;
+BEGIN
+  IF v_user IS NULL THEN
+    RAISE EXCEPTION 'Não autenticado.';
+  END IF;
+
+  SELECT * INTO v_product FROM public.payment_products
+   WHERE code = p_product_code AND is_active;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Produto indisponível: %', p_product_code;
+  END IF;
+
+  INSERT INTO public.payments
+    (user_id, amount_cents, currency, status, description, provider, method, product_code)
+  VALUES
+    (v_user, v_product.amount_cents, v_product.currency, 'pending',
+     v_product.label, p_provider, p_method, v_product.code)
+  RETURNING payments.id INTO v_id;
+
+  RETURN QUERY
+    SELECT v_id, v_product.amount_cents, v_product.currency, v_product.label;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.create_payment_intent(text, payment_method, payment_provider) FROM public, anon;
+GRANT EXECUTE ON FUNCTION public.create_payment_intent(text, payment_method, payment_provider) TO authenticated;
+
+-- ---- Confirmar (só o webhook chama) -----------------------------------------
+-- GRANT exclusivo para service_role: se `authenticated` pudesse executar,
+-- qualquer usuário logado marcaria o próprio pagamento como pago.
+--
+-- Sai cedo se já estiver 'paid' — é a segunda camada de idempotência, para
+-- dois eventos DIFERENTES que afirmam o mesmo pagamento.
+CREATE OR REPLACE FUNCTION public.confirm_payment(
+  p_payment_id          uuid,
+  p_provider_payment_id text DEFAULT NULL,
+  p_paid                boolean DEFAULT true,
+  p_failure_reason      text DEFAULT NULL
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_payment public.payments%ROWTYPE;
+  v_product public.payment_products%ROWTYPE;
+BEGIN
+  SELECT * INTO v_payment FROM public.payments WHERE id = p_payment_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN false;
+  END IF;
+
+  IF v_payment.status = 'paid' THEN
+    RETURN true;  -- já concedido; reenvio do provedor não concede de novo
+  END IF;
+
+  IF NOT p_paid THEN
+    UPDATE public.payments
+       SET status = 'failed',
+           failure_reason = p_failure_reason,
+           provider_payment_id = COALESCE(p_provider_payment_id, provider_payment_id)
+     WHERE id = p_payment_id;
+    RETURN false;
+  END IF;
+
+  UPDATE public.payments
+     SET status = 'paid',
+         paid_at = now(),
+         provider_payment_id = COALESCE(p_provider_payment_id, provider_payment_id)
+   WHERE id = p_payment_id;
+
+  SELECT * INTO v_product FROM public.payment_products WHERE code = v_payment.product_code;
+
+  -- Cobrança avulsa (taxa por match) não concede plano.
+  IF FOUND AND v_product.grants_plan IS NOT NULL THEN
+    INSERT INTO public.subscriptions (user_id, plan, status, current_period_end, plan_rank)
+    VALUES (
+      v_payment.user_id,
+      v_product.grants_plan,
+      'active',
+      now() + (COALESCE(v_product.grants_months, 1) || ' months')::interval,
+      v_product.grants_rank
+    )
+    ON CONFLICT (user_id) DO UPDATE
+      SET plan      = EXCLUDED.plan,
+          status    = 'active',
+          plan_rank = EXCLUDED.plan_rank,
+          -- Renovar SOMA ao tempo restante em vez de descartá-lo: quem paga
+          -- com 10 dias sobrando não perde os 10 dias.
+          current_period_end =
+            GREATEST(COALESCE(public.subscriptions.current_period_end, now()), now())
+            + (COALESCE(v_product.grants_months, 1) || ' months')::interval;
+  END IF;
+
+  RETURN true;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.confirm_payment(uuid, text, boolean, text) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.confirm_payment(uuid, text, boolean, text) TO service_role;
+
+-- ---- A vitrine passa a ordenar pela faixa paga ------------------------------
+-- A reunião definiu que R$ 39/59/79 disputam POSIÇÃO. As 6 faixas de
+-- verificação continuam mandando primeiro (foi a regra combinada antes);
+-- dentro de cada faixa, quem paga mais aparece antes.
+DROP VIEW IF EXISTS public.caregiver_search;
+CREATE VIEW public.caregiver_search AS
+  SELECT
+    b.*,
+    CASE
+      WHEN b.is_paid AND b.verification_method = 'in_person' THEN 1
+      WHEN b.is_paid AND b.verification_method = 'online'    THEN 2
+      WHEN b.is_paid                                         THEN 3
+      WHEN b.verification_method = 'in_person'               THEN 4
+      WHEN b.verification_method = 'online'                  THEN 5
+      ELSE 6
+    END AS rank_tier
+  FROM (
+    SELECT
+      cp.id, cp.user_id, cp.bio, cp.level, cp.years_experience, cp.specialties,
+      cp.certifications, cp.coren_number, cp.hourly_rate, cp.half_day_rate,
+      cp.day_shift_rate, cp.night_shift_rate, cp.overnight_rate,
+      cp.full_24h_rate, cp.monthly_rate, cp.offered_modalities, cp.services,
+      cp.vehicle_model, cp.vehicle_year, cp.vehicle_accessible,
+      cp.driver_license_category, cp.trip_rate, cp.service_radius_km,
+      cp.city, cp.neighborhood, cp.state, cp.available_days,
+      cp.available_shifts, cp.rating_average, cp.rating_count,
+      cp.jobs_completed, cp.is_featured, cp.verification_status,
+      cp.verification_method,
+      p.full_name,
+      p.avatar_url,
+      -- PAGANDO de verdade: 'trialing' NÃO entra.
+      -- O teste de 30 dias dá volume ilimitado de atendimentos (ver
+      -- caregiver_match_allowance), mas não compra posição na vitrine — senão
+      -- quem está testando de graça passaria na frente de quem não paga mas
+      -- foi verificado presencialmente, invertendo a ordem combinada.
+      COALESCE(
+        s.status = 'active'
+        AND (s.current_period_end IS NULL OR s.current_period_end > now()),
+        false
+      ) AS is_paid,
+      -- 0 = gratuito/teste, 1..3 = faixas pagas. O teste de 30 dias dá volume
+      -- ilimitado mas plan_rank 0: não compra posição.
+      CASE
+        WHEN s.status = 'active'
+         AND (s.current_period_end IS NULL OR s.current_period_end > now())
+        THEN COALESCE(s.plan_rank, 0) ELSE 0
+      END AS plan_rank
+    FROM public.caregiver_profiles cp
+    JOIN public.profiles p ON p.id = cp.user_id
+    LEFT JOIN public.subscriptions s ON s.user_id = cp.user_id
+    WHERE cp.verification_status = 'approved'
+      AND p.is_active = true
+  ) b;
+
+GRANT SELECT ON public.caregiver_search TO anon, authenticated;
+
+-- ===========================================================================
+-- AJUSTES DA REUNIÃO: ACERTO, DIFERENCIAIS E ANTECEDENTES
+-- ===========================================================================
+
+-- ---- Como a família vai pagar o cuidador ------------------------------------
+-- "Incluir o campo de forma de pagamento para que a família informe
+--  previamente ao cuidador como realizará o acerto, como Pix ou espécie."
+--
+-- Isto NÃO é pagamento da plataforma: o dinheiro do serviço não passa por
+-- aqui. É só a combinação entre as duas partes, declarada antes do aceite
+-- para ninguém descobrir na hora de receber. Por isso fica em matches e tem
+-- nome próprio — não confundir com payment_method, que é a cobrança da
+-- assinatura do cuidador.
+ALTER TABLE public.matches ADD COLUMN IF NOT EXISTS settlement_method text
+  CHECK (settlement_method IN ('pix', 'cash', 'transfer', 'to_agree'));
+
+-- ---- Diferenciais do cuidador ------------------------------------------------
+-- "Tarefas diferenciais como preparo de refeições."
+ALTER TABLE public.caregiver_profiles
+  ADD COLUMN IF NOT EXISTS extras text[] NOT NULL DEFAULT ARRAY[]::text[];
+CREATE INDEX IF NOT EXISTS caregiver_profiles_extras_idx
+  ON public.caregiver_profiles USING GIN (extras);
+
+-- extras é do profissional, então entra no GRANT por coluna. Sem isto ele
+-- não conseguiria salvar o próprio perfil — o REVOKE anterior o alcançaria.
+GRANT INSERT (extras), UPDATE (extras) ON public.caregiver_profiles TO authenticated;
+
+-- ---- Antecedentes criminais como documento ------------------------------------
+-- Terceiro tipo aceito, junto de RG e certificado. Mesma retenção de 7 dias:
+-- a certidão também é documento pessoal.
+ALTER TABLE public.caregiver_documents DROP CONSTRAINT IF EXISTS caregiver_documents_kind_check;
+ALTER TABLE public.caregiver_documents ADD CONSTRAINT caregiver_documents_kind_check
+  CHECK (kind IN ('rg', 'certificate', 'background_check'));
+
+-- ---- Views atualizadas --------------------------------------------------------
+-- O cuidador precisa ver a forma de acerto ANTES de aceitar: é parte da
+-- proposta. Não identifica ninguém, então cabe na view anônima.
+DROP VIEW IF EXISTS public.caregiver_match_requests;
+CREATE VIEW public.caregiver_match_requests AS
+  SELECT
+    m.id            AS match_id,
+    m.status,
+    m.created_at,
+    m.settlement_method,
+    e.city,
+    e.neighborhood,
+    e.state,
+    e.sex,
+    e.care_needs,
+    e.preferred_schedule,
+    CASE
+      WHEN e.age IS NULL     THEN NULL
+      WHEN e.age < 70        THEN 'menos de 70'
+      WHEN e.age < 80        THEN '70 a 79'
+      WHEN e.age < 90        THEN '80 a 89'
+      ELSE '90 ou mais'
+    END             AS age_range
+  FROM public.matches m
+  LEFT JOIN public.elderly_profiles e ON e.id = m.elderly_id
+  WHERE m.caregiver_id = auth.uid();
+
+REVOKE ALL ON public.caregiver_match_requests FROM anon;
+GRANT SELECT ON public.caregiver_match_requests TO authenticated;
+
+-- A vitrine ganha extras, para a família filtrar por "prepara refeições".
+DROP VIEW IF EXISTS public.caregiver_search;
+CREATE VIEW public.caregiver_search AS
+  SELECT
+    b.*,
+    CASE
+      WHEN b.is_paid AND b.verification_method = 'in_person' THEN 1
+      WHEN b.is_paid AND b.verification_method = 'online'    THEN 2
+      WHEN b.is_paid                                         THEN 3
+      WHEN b.verification_method = 'in_person'               THEN 4
+      WHEN b.verification_method = 'online'                  THEN 5
+      ELSE 6
+    END AS rank_tier
+  FROM (
+    SELECT
+      cp.id, cp.user_id, cp.bio, cp.level, cp.years_experience, cp.specialties,
+      cp.certifications, cp.coren_number, cp.hourly_rate, cp.half_day_rate,
+      cp.day_shift_rate, cp.night_shift_rate, cp.overnight_rate,
+      cp.full_24h_rate, cp.monthly_rate, cp.offered_modalities, cp.services,
+      cp.extras,
+      cp.vehicle_model, cp.vehicle_year, cp.vehicle_accessible,
+      cp.driver_license_category, cp.trip_rate, cp.service_radius_km,
+      cp.city, cp.neighborhood, cp.state, cp.available_days,
+      cp.available_shifts, cp.rating_average, cp.rating_count,
+      cp.jobs_completed, cp.is_featured, cp.verification_status,
+      cp.verification_method,
+      p.full_name,
+      p.avatar_url,
+      -- PAGANDO de verdade: 'trialing' NÃO entra.
+      -- O teste de 30 dias dá volume ilimitado de atendimentos (ver
+      -- caregiver_match_allowance), mas não compra posição na vitrine — senão
+      -- quem está testando de graça passaria na frente de quem não paga mas
+      -- foi verificado presencialmente, invertendo a ordem combinada.
+      COALESCE(
+        s.status = 'active'
+        AND (s.current_period_end IS NULL OR s.current_period_end > now()),
+        false
+      ) AS is_paid,
+      CASE
+        WHEN s.status = 'active'
+         AND (s.current_period_end IS NULL OR s.current_period_end > now())
+        THEN COALESCE(s.plan_rank, 0) ELSE 0
+      END AS plan_rank
+    FROM public.caregiver_profiles cp
+    JOIN public.profiles p ON p.id = cp.user_id
+    LEFT JOIN public.subscriptions s ON s.user_id = cp.user_id
+    WHERE cp.verification_status = 'approved'
+      AND p.is_active = true
+  ) b;
+
+GRANT SELECT ON public.caregiver_search TO anon, authenticated;
+
+-- ===========================================================================
+-- TELEFONE E CPF SAEM DA LEITURA PÚBLICA
+-- ===========================================================================
+-- Achado em verificação: qualquer visitante SEM LOGIN baixava nome, telefone
+-- e CPF de todos os cuidadores com um GET em /rest/v1/profiles.
+--
+-- Causa: profiles_select_public_caregivers libera a LINHA do cuidador ativo,
+-- e RLS não restringe COLUNA. É a mesma lição de profiles.role e de
+-- caregiver_profiles — a terceira vez que ela aparece neste schema.
+--
+-- Correção: SELECT passa a ser por coluna. Note que REVOKE de coluna NÃO
+-- anula um GRANT de tabela: é preciso revogar a tabela inteira e reconceder
+-- só o que pode ser lido.
+REVOKE SELECT ON public.profiles FROM anon, authenticated;
+GRANT SELECT (
+  id, role, full_name, avatar_url, bio_short, is_active, onboarded,
+  created_at, updated_at
+) ON public.profiles TO anon, authenticated;
+
+-- ---- Onde telefone e CPF continuam acessíveis -------------------------------
+-- GRANT de coluna é por ROLE, e tanto o dono quanto um estranho são
+-- `authenticated` — não há como distinguir os dois por privilégio. Daí a view:
+-- ela roda com direitos do dono e o WHERE decide quem enxerga o quê.
+--
+-- O dono vê o próprio contato; o admin vê todos (precisa para atender e para
+-- a fila de verificação). Mais ninguém.
+DROP VIEW IF EXISTS public.profile_contact;
+CREATE VIEW public.profile_contact AS
+  SELECT p.id, p.phone, p.document
+  FROM public.profiles p
+  WHERE p.id = auth.uid() OR public.is_admin();
+
+REVOKE ALL ON public.profile_contact FROM anon;
+GRANT SELECT ON public.profile_contact TO authenticated;

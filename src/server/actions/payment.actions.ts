@@ -5,7 +5,7 @@ import { requireUser } from '@/server/http/guards'
 import * as payments from '@/server/domain/payments/payments.service'
 import type { PaymentMethod } from '@/server/domain/payments/payment-provider.port'
 
-const METHODS: PaymentMethod[] = ['card', 'pix']
+const METHODS: PaymentMethod[] = ['card', 'pix', 'boleto']
 
 /**
  * Abre uma cobrança e devolve à tela o que ela precisa para cobrar.

@@ -10,13 +10,17 @@ export async function findByFamily(familyId: string) {
   // Por isso o embed parte de profiles e desce para caregiver_profiles (1:1 via
   // user_id UNIQUE). Tentar embutir caregiver_profiles direto daqui devolve
   // PGRST200 — não existe FK entre as duas tabelas.
+  //
+  // A FK precisa vir nomeada: desde que caregiver_profiles ganhou
+  // verification_method_by (também apontando para profiles), existem DUAS
+  // relações entre as tabelas e o embed anônimo passou a dar PGRST201.
   const { data, error } = await supabase
     .from('matches')
     .select(`
       id, status, created_at, caregiver_id,
       caregiver:profiles!matches_caregiver_id_fkey(
         id, full_name, avatar_url,
-        caregiver_profiles ( user_id, hourly_rate, city )
+        caregiver_profiles!caregiver_profiles_user_id_fkey ( user_id, hourly_rate, city )
       )
     `)
     .eq('family_id', familyId)
@@ -65,10 +69,11 @@ export type MatchRequest = {
   care_needs: string[] | null
   preferred_schedule: string[] | null
   age_range: string | null
+  settlement_method: string | null
 }
 
 const REQUEST_COLUMNS =
-  'match_id, status, created_at, city, neighborhood, state, sex, care_needs, preferred_schedule, age_range'
+  'match_id, status, created_at, city, neighborhood, state, sex, care_needs, preferred_schedule, age_range, settlement_method'
 
 /**
  * Convites recebidos, ANONIMIZADOS.
@@ -128,7 +133,12 @@ export async function existsFor(familyId: string, caregiverId: string, elderlyId
  * ao cuidador. O RLS (matches_insert_family) rejeita insert sem ele e também
  * confere que a ficha pertence a quem está convidando.
  */
-export async function createInvite(familyId: string, caregiverId: string, elderlyId: string) {
+export async function createInvite(
+  familyId: string,
+  caregiverId: string,
+  elderlyId: string,
+  settlementMethod: string
+) {
   const supabase = createClient()
   const { error } = await supabase
     .from('matches')
@@ -136,6 +146,9 @@ export async function createInvite(familyId: string, caregiverId: string, elderl
       family_id: familyId,
       caregiver_id: caregiverId,
       elderly_id: elderlyId,
+      // Como a família pretende pagar o cuidador. Não é cobrança da
+      // plataforma — o dinheiro do serviço não passa por aqui.
+      settlement_method: settlementMethod,
       status: 'pending',
     })
 

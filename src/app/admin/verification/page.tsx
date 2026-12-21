@@ -6,6 +6,7 @@ import { Icons } from '@/components/icons'
 import { VerificationActions } from './VerificationActions'
 import { DocumentReviewList } from '@/components/admin/DocumentReviewList'
 import * as documentsRepo from '@/server/domain/caregivers/documents.repository'
+import * as profilesRepo from '@/server/domain/profiles/profiles.repository'
 
 export const metadata = { title: 'Verificação · Admin' }
 
@@ -18,6 +19,7 @@ const LEVEL_LABEL: Record<string, string> = {
 
 export default async function AdminVerificationPage() {
   const items = (await caregiverRepo.findPendingVerification()) ?? []
+  const contacts = await profilesRepo.findContactsForAdmin(items.map((c) => c.user_id as string))
 
   // Documentos de cada um na fila. A policy de admin já exclui os vencidos,
   // então o que não aparecer aqui é porque passou dos 7 dias (ou nunca veio).
@@ -43,7 +45,7 @@ export default async function AdminVerificationPage() {
         {items.length === 0 ? (
           <div className="bg-card border border-dashed border-border rounded-2xl p-12 text-center">
             <Icons.check className="w-12 h-12 mx-auto text-secondary mb-3" />
-            <h3 className="text-xl font-semibold mb-1">Tudo em dia! 🎉</h3>
+            <h3 className="text-xl font-semibold mb-1">Tudo em dia</h3>
             <p className="text-muted-foreground">Nenhum cuidador aguardando verificação no momento.</p>
           </div>
         ) : (
@@ -70,7 +72,7 @@ export default async function AdminVerificationPage() {
                       </Badge>
                     </div>
                     <p className="text-sm text-muted-foreground mt-0.5">
-                      {LEVEL_LABEL[c.level] || c.level} · {c.years_experience} anos · {prof?.phone || 'sem telefone'}
+                      {LEVEL_LABEL[c.level] || c.level} · {c.years_experience} anos · {contacts.get(c.user_id as string)?.phone || 'sem telefone'}
                     </p>
                     {c.coren_number && (
                       <div className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-md bg-secondary/10 text-secondary">

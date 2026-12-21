@@ -6,6 +6,19 @@ import { createClient } from '@/server/db/server-client'
 import { dashboardForRole } from '@/server/http/guards'
 import * as profiles from '@/server/domain/profiles/profiles.repository'
 
+/**
+ * Destino pós-login vindo do formulário.
+ *
+ * Só aceita caminho interno: um `next` absoluto (//evil.com, https://evil.com)
+ * transformaria o login num redirecionador aberto, útil para phishing — a
+ * vítima vê o domínio certo, digita a senha e é jogada em outro lugar.
+ */
+function safeNext(value: FormDataEntryValue | null): string | null {
+  if (typeof value !== 'string') return null
+  if (!value.startsWith('/') || value.startsWith('//')) return null
+  return value
+}
+
 export async function login(formData: FormData) {
   const supabase = createClient()
 
@@ -18,7 +31,7 @@ export async function login(formData: FormData) {
   const role = data.user ? await profiles.findRole(data.user.id) : null
 
   revalidatePath('/', 'layout')
-  redirect(dashboardForRole(role))
+  redirect(safeNext(formData.get('next')) ?? dashboardForRole(role))
 }
 
 export async function signup(formData: FormData) {

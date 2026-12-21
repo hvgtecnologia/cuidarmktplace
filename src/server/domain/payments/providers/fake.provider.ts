@@ -35,7 +35,7 @@ function fakeQrDataUri(code: string) {
 
 export const fakeProvider: PaymentProvider = {
   name: 'fake',
-  supports: ['card', 'pix'],
+  supports: ['card', 'pix', 'boleto'],
   requiresDocument: false,
 
   async createCharge(input: ChargeInput): Promise<ChargeResult> {
@@ -51,8 +51,9 @@ export const fakeProvider: PaymentProvider = {
       }
     }
 
-    // Cartão: em vez de coletar número (o que esta plataforma não deve fazer),
-    // manda para uma tela interna que simula o checkout hospedado do provedor.
+    // Cartão e boleto: em vez de coletar número (o que esta plataforma não
+    // deve fazer), manda para uma tela interna que simula o checkout
+    // hospedado do provedor.
     return {
       providerPaymentId,
       checkoutUrl: `/checkout/simulado/${input.paymentId}`,

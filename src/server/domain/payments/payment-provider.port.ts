@@ -13,7 +13,9 @@
  *    a única fonte confiável de "o dinheiro entrou".
  */
 
-export type PaymentMethod = 'card' | 'pix'
+// 'boleto' entrou com o Asaas, que o emite nativamente (reunião de 10/12).
+// Cada adaptador declara em `supports` o que realmente aceita.
+export type PaymentMethod = 'card' | 'pix' | 'boleto'
 export type ProviderName = 'fake' | 'asaas' | 'stripe' | 'mercadopago' | 'pagarme'
 
 export type ChargeInput = {

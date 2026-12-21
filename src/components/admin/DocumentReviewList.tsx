@@ -10,6 +10,7 @@ import type { DocumentItem } from '@/components/forms/caregiver/DocumentUploader
 const KIND_LABEL: Record<DocumentItem['kind'], string> = {
   rg: 'RG / CNH',
   certificate: 'Certificado',
+  background_check: 'Antecedentes',
 }
 
 /**

@@ -15,11 +15,11 @@ const LIST_COLUMNS = `
   id, user_id, bio, level, years_experience, specialties, certifications,
   coren_number, hourly_rate, half_day_rate, day_shift_rate, night_shift_rate,
   overnight_rate, full_24h_rate, monthly_rate, offered_modalities,
-  services, vehicle_model, vehicle_year, vehicle_accessible,
+  services, extras, vehicle_model, vehicle_year, vehicle_accessible,
   driver_license_category, trip_rate, service_radius_km,
   city, neighborhood, state, available_days, available_shifts,
   rating_average, rating_count, jobs_completed, is_pro, is_featured,
-  verification_status,
+  verification_status, verification_method,
   profiles:user_id (full_name, avatar_url)
 `
 
@@ -77,11 +77,11 @@ const SEARCH_COLUMNS = `
   id, user_id, bio, level, years_experience, specialties, certifications,
   coren_number, hourly_rate, half_day_rate, day_shift_rate, night_shift_rate,
   overnight_rate, full_24h_rate, monthly_rate, offered_modalities,
-  services, vehicle_model, vehicle_year, vehicle_accessible,
+  services, extras, vehicle_model, vehicle_year, vehicle_accessible,
   driver_license_category, trip_rate, service_radius_km,
   city, neighborhood, state, available_days, available_shifts,
   rating_average, rating_count, jobs_completed, is_featured,
-  verification_status, verification_method, is_paid, rank_tier,
+  verification_status, verification_method, is_paid, rank_tier, plan_rank,
   full_name, avatar_url
 `
 
@@ -108,7 +108,10 @@ export async function search(filters: CaregiverSearchFilters) {
   // rank_tier vem SEMPRE primeiro, inclusive quando a família ordena por
   // preço: a ordem de exibição é regra de negócio, não preferência de quem
   // busca. Dentro da mesma faixa é que o critério escolhido manda.
-  query = query.order('rank_tier', { ascending: true })
+  query = query
+    .order('rank_tier', { ascending: true })
+    // Dentro da mesma faixa, quem paga mais aparece antes (R$ 79 > 59 > 39).
+    .order('plan_rank', { ascending: false })
 
   switch (filters.sortBy) {
     case 'price_asc':
@@ -147,7 +150,7 @@ export async function findPendingVerification() {
     .select(`
       id, user_id, level, coren_number, years_experience, certifications,
       created_at, verification_status,
-      profiles:user_id (full_name, avatar_url, phone)
+      profiles:user_id (full_name, avatar_url)
     `)
     .in('verification_status', ['pending', 'in_review'])
     .order('created_at', { ascending: true })
@@ -198,7 +201,7 @@ export async function findAllForAdmin(limit = 100) {
       jobs_completed, verification_status, verification_method,
       verification_method_at, is_pro, is_featured, created_at,
       services, trip_rate,
-      profiles:user_id (full_name, avatar_url, phone)
+      profiles:user_id (full_name, avatar_url)
     `)
     .order('created_at', { ascending: false })
     .limit(limit)
@@ -240,12 +243,12 @@ export async function findFullPublicProfile(userId: string) {
       id, user_id, bio, level, years_experience, specialties, certifications,
       coren_number, hourly_rate, half_day_rate, day_shift_rate, night_shift_rate,
       overnight_rate, full_24h_rate, monthly_rate, offered_modalities,
-      services, vehicle_model, vehicle_year, vehicle_accessible,
+      services, extras, vehicle_model, vehicle_year, vehicle_accessible,
       driver_license_category, trip_rate,
       available_days, available_shifts, service_radius_km,
       city, neighborhood, state, rating_average, rating_count, jobs_completed,
-      verification_status, verified_at, is_pro, is_featured,
-      profiles:user_id (full_name, avatar_url, is_active, phone)
+      verification_status, verification_method, verified_at, is_pro, is_featured,
+      profiles:user_id (full_name, avatar_url, is_active)
     `)
     .eq('user_id', userId)
     .maybeSingle()

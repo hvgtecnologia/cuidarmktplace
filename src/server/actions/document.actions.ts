@@ -7,7 +7,7 @@ import type { DocumentKind } from '@/server/domain/caregivers/documents.reposito
 
 const MAX_BYTES = 8 * 1024 * 1024 // 8 MB
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
-const KINDS: DocumentKind[] = ['rg', 'certificate']
+const KINDS: DocumentKind[] = ['rg', 'certificate', 'background_check']
 
 /**
  * Envio de certificado ou RG.

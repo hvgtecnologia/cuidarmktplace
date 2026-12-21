@@ -85,9 +85,12 @@ const config = {
         sm: "calc(var(--radius) - 4px)",
       },
       boxShadow: {
-        soft: "0 4px 24px -8px hsl(210 60% 30% / 0.12)",
-        glow: "0 0 0 1px hsl(210 90% 48% / 0.1), 0 12px 40px -10px hsl(210 90% 48% / 0.4)",
-        elevated: "0 1px 2px 0 hsl(220 39% 11% / 0.04), 0 8px 32px -8px hsl(220 39% 11% / 0.12)",
+        /* Ancoradas em --shadow-color para que o escopo .theme-vitrine
+           (direção B) projete sombra quente, e não azul. */
+        soft: "0 4px 24px -8px hsl(var(--shadow-color) / 0.14)",
+        glow: "0 0 0 1px hsl(var(--primary) / 0.12), 0 12px 40px -10px hsl(var(--primary) / 0.35)",
+        elevated: "0 1px 2px 0 hsl(var(--shadow-color) / 0.05), 0 8px 32px -8px hsl(var(--shadow-color) / 0.14)",
+        lifted: "0 2px 4px -1px hsl(var(--shadow-color) / 0.06), 0 16px 48px -12px hsl(var(--shadow-color) / 0.22)",
       },
       keyframes: {
         "accordion-down": {

@@ -52,7 +52,11 @@ function Section({
  */
 export default async function ProfilePage() {
   const user = await requireUser()
-  const profile = await profiles.findById(user.id)
+  const [profile, contact] = await Promise.all([
+    profiles.findById(user.id),
+    // phone e document não vêm mais de profiles: GRANT por coluna os fecha.
+    profiles.findOwnContact(user.id),
+  ])
   const fullName = profile?.full_name ?? ''
 
   // Assinatura só existe para cuidador (regra de negócio: família não paga).
@@ -113,7 +117,7 @@ export default async function ProfilePage() {
             <ProfileForm
               initialData={{
                 full_name: fullName,
-                phone: profile?.phone ?? '',
+                phone: contact?.phone ?? '',
                 bio_short: profile?.bio_short ?? '',
               }}
             />
@@ -196,7 +200,7 @@ export default async function ProfilePage() {
                   <p className="text-xs text-muted-foreground mb-2">
                     Exigido pelo provedor de pagamento para gerar a cobrança.
                   </p>
-                  <DocumentForm initialDocument={profile?.document ?? null} />
+                  <DocumentForm initialDocument={contact?.document ?? null} />
                 </div>
               )}
 
@@ -204,7 +208,7 @@ export default async function ProfilePage() {
                 <p className="text-sm text-muted-foreground">
                   Nenhum plano disponível no momento.
                 </p>
-              ) : needsDocument && !profile?.document ? (
+              ) : needsDocument && !contact?.document ? (
                 <p className="text-sm text-muted-foreground">
                   Preencha o CPF/CNPJ acima para ver as opções de plano.
                 </p>

@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { login, signInWithGoogle } from '@/server/actions/auth.actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,6 +11,19 @@ import Link from 'next/link'
 import { toast } from 'sonner'
 
 export default function LoginPage() {
+  // useSearchParams exige limite de Suspense para não forçar a página inteira
+  // a renderizar sob demanda.
+  return (
+    <Suspense fallback={null}>
+      <LoginScreen />
+    </Suspense>
+  )
+}
+
+function LoginScreen() {
+  // Destino depois do login. Vem do middleware quando alguém deslogado tenta
+  // abrir uma tela protegida — inclusive a busca com filtros vinda da home.
+  const next = useSearchParams().get('next')
   const [isLoading, setIsLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
 
@@ -89,6 +103,7 @@ export default function LoginPage() {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {next && <input type="hidden" name="next" value={next} />}
             <div className="space-y-2">
               <Label htmlFor="email">E-mail</Label>
               <Input

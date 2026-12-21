@@ -54,10 +54,11 @@ export async function updateSession(request: NextRequest) {
   } = await supabase.auth.getUser()
 
   if (!user && isProtected(request.nextUrl.pathname)) {
-    const url = request.nextUrl.clone()
-    url.pathname = '/login'
-    // Preserva o destino para voltar depois do login.
-    url.searchParams.set('next', request.nextUrl.pathname)
+    // URL padrão, não request.nextUrl.clone(): o NextURL não regravou o
+    // destino aqui — o `next` sumia do Location e o login sempre caía no
+    // dashboard limpo, perdendo os filtros vindos da tela de entrada.
+    const url = new URL('/login', request.url)
+    url.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search)
     return NextResponse.redirect(url)
   }
 

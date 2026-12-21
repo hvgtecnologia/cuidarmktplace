@@ -6,13 +6,18 @@ import { UserMenu } from '@/components/site/user-menu'
 import { requireRole } from '@/server/http/guards'
 import * as profiles from '@/server/domain/profiles/profiles.repository'
 import * as elderlyRepo from '@/server/domain/elderly/elderly.repository'
+import { CARE_TAGS } from '@/constants/care-tags'
 
 export const metadata = {
   title: 'Encontre cuidadores',
   description: 'Descubra cuidadores verificados próximos de você.',
 }
 
-export default async function FamilyDashboardPage() {
+export default async function FamilyDashboardPage({
+  searchParams,
+}: {
+  searchParams?: { city?: string; specialty?: string }
+}) {
   // O layout de /family já garantiu sessão + role 'family'.
   const user = await requireRole(['family'])
   const [familyObj, elderlyRows] = await Promise.all([
@@ -30,6 +35,16 @@ export default async function FamilyDashboardPage() {
   }))
 
   const firstName = familyObj?.full_name?.split(' ')[0] || 'Família'
+
+  // Filtros vindos da barra de busca da tela de entrada. Só repassa a
+  // especialidade se ela existir de verdade na lista — a query string é
+  // entrada de fora e não deve virar filtro inventado.
+  const initialFilters = {
+    city: searchParams?.city?.slice(0, 80) ?? '',
+    specialty: CARE_TAGS.some((t) => t.value === searchParams?.specialty)
+      ? (searchParams?.specialty as string)
+      : '',
+  }
 
   return (
     <div className="min-h-screen bg-muted/30">
@@ -82,14 +97,14 @@ export default async function FamilyDashboardPage() {
         {/* Welcome */}
         <div className="mb-8">
           <h1 className="text-display-md text-balance">
-            Olá, <span className="gradient-text">{firstName}</span> 👋
+            Olá, <span className="gradient-text">{firstName}</span>
           </h1>
           <p className="mt-2 text-muted-foreground text-lg max-w-2xl">
             Aqui estão os cuidadores verificados que mais combinam com você. Use os filtros para refinar a busca.
           </p>
         </div>
 
-        <CaregiverList elderly={elderly} />
+        <CaregiverList elderly={elderly} initialFilters={initialFilters} />
       </main>
     </div>
   )

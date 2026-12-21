@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Icons } from '@/components/icons'
+import { SETTLEMENT_METHODS, type SettlementMethod } from '@/constants/care-tags'
 
 /** Só o necessário para a família escolher — a ficha completa não vem para cá. */
 export type ElderlyOption = {
@@ -42,6 +43,9 @@ export function InviteDialog({
   const [loading, setLoading] = useState(false)
   // Com uma ficha só, ela já vem marcada — não faz sentido pedir escolha.
   const [selected, setSelected] = useState<string | null>(elderly.length === 1 ? elderly[0].id : null)
+  // Combinado de pagamento. 'to_agree' é o padrão honesto: a maioria ainda
+  // não decidiu na hora de convidar, e forçar uma escolha produziria dado ruim.
+  const [settlement, setSettlement] = useState<SettlementMethod>('to_agree')
 
   async function handleInvite() {
     if (!selected) return
@@ -52,6 +56,7 @@ export function InviteDialog({
     const res = (await inviteCaregiverAction({
       caregiverId: caregiverUserId,
       elderlyId: selected,
+      settlementMethod: settlement,
     })) as ActionResult
 
     if (res.success) {
@@ -124,6 +129,33 @@ export function InviteDialog({
                     </button>
                   )
                 })}
+              </div>
+            )}
+
+            {elderly.length > 0 && (
+              <div className="mt-5">
+                <div className="text-sm font-semibold">Como pretende pagar o cuidador?</div>
+                <p className="text-xs text-muted-foreground mt-0.5 mb-2">
+                  O acerto é direto entre vocês — a plataforma não intermedia. Informar
+                  agora evita mal-entendido depois.
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  {SETTLEMENT_METHODS.map((m) => (
+                    <button
+                      key={m.value}
+                      type="button"
+                      aria-pressed={settlement === m.value}
+                      onClick={() => setSettlement(m.value)}
+                      className={`rounded-xl border-2 px-3 py-2 text-xs font-semibold transition-all ${
+                        settlement === m.value
+                          ? 'border-primary bg-primary/5 text-primary'
+                          : 'border-border hover:border-primary/40'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             )}
 

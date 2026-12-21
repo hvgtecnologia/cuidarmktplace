@@ -8,6 +8,9 @@ const baseCaregiverSchema = z.object({
   bio: z.string().max(500, { message: 'Bio não pode ultrapassar 500 caracteres' }).optional(),
   // Idem: especialidades só fazem sentido para quem presta cuidados.
   specialties: z.array(z.string()),
+  // Tarefas além do cuidado (preparo de refeições etc.). Opcional por
+  // definição: é diferencial, não requisito.
+  extras: z.array(z.string()),
   // Opcional no schema base: quem só dirige não cobra por hora de cuidado.
   // A obrigatoriedade condicional está no superRefine abaixo.
   hourly_rate: z

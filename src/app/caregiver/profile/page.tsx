@@ -25,6 +25,7 @@ export default async function CaregiverProfilePage() {
     initialData = {
       bio: profile.bio || '',
       specialties: profile.specialties || [],
+      extras: profile.extras || [],
       hourly_rate: profile.hourly_rate ? Number(profile.hourly_rate) : undefined,
       city: profile.city || '',
       neighborhood: profile.neighborhood || '',

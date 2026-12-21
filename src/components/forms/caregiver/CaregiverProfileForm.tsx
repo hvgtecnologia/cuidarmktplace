@@ -9,7 +9,7 @@ import { PlusCircle, Info, ImagePlus } from 'lucide-react'
 
 import { caregiverProfileSchema, type CaregiverProfileFormValues } from '@/server/validations/caregiver'
 import { updateCaregiverProfile } from '@/server/actions/caregiver.actions'
-import { CARE_TAGS, SCHEDULES, PROFESSIONAL_SERVICES, DRIVER_LICENSE_CATEGORIES } from '@/constants/care-tags'
+import { CAREGIVER_EXTRAS, CARE_TAGS, SCHEDULES, PROFESSIONAL_SERVICES, DRIVER_LICENSE_CATEGORIES } from '@/constants/care-tags'
 
 import { Button } from '@/components/ui/button'
 import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
@@ -52,6 +52,7 @@ export function CaregiverProfileForm({ initialData, verificationStatus }: Caregi
       services: initialData?.services?.length ? initialData.services : ['care'],
       bio: initialData?.bio || '',
       specialties: initialData?.specialties || [],
+      extras: initialData?.extras || [],
       hourly_rate: initialData?.hourly_rate || undefined,
       city: initialData?.city || '',
       neighborhood: initialData?.neighborhood || '',
@@ -460,6 +461,41 @@ export function CaregiverProfileForm({ initialData, verificationStatus }: Caregi
               )}
             />
             )}
+
+            {/* Diferenciais: valem para quem cuida e para quem só dirige, por
+                isso ficam FORA do bloco condicionado a offersCare. */}
+            <FormField
+              control={form.control}
+              name="extras"
+              render={({ field }) => (
+                <FormItem className="pt-4 border-t">
+                  <FormLabel>Diferenciais</FormLabel>
+                  <FormDescription>
+                    Tarefas que você topa fazer além do cuidado. As famílias filtram por isto.
+                  </FormDescription>
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {CAREGIVER_EXTRAS.map((tag) => {
+                      const isSelected = field.value.includes(tag.value)
+                      return (
+                        <Badge
+                          key={tag.value}
+                          render={<button type="button" />}
+                          aria-pressed={isSelected}
+                          variant={isSelected ? 'default' : 'outline'}
+                          className="cursor-pointer text-sm py-1.5 px-3 transition-all hover:bg-primary/90"
+                          onClick={() => toggleTag(field, tag.value)}
+                        >
+                          {isSelected && <PlusCircle className="mr-1 h-3 w-3 rotate-45 transition-transform" />}
+                          {!isSelected && <PlusCircle className="mr-1 h-3 w-3" />}
+                          {tag.label}
+                        </Badge>
+                      )
+                    })}
+                  </div>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pt-4 border-t">
               <FormField

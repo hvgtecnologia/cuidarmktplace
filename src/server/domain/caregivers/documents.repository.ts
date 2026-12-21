@@ -15,7 +15,7 @@ import { createClient } from '@/server/db/server-client'
 export const DOCUMENT_BUCKET = 'verification-docs'
 export const RETENTION_DAYS = 7
 
-export type DocumentKind = 'rg' | 'certificate'
+export type DocumentKind = 'rg' | 'certificate' | 'background_check'
 
 export type CaregiverDocument = {
   id: string

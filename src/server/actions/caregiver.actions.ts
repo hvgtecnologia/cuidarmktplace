@@ -28,6 +28,9 @@ export const updateCaregiverProfile = createSafeAction(
       service_radius_km: radius,
       available_days: data.available_days,
       available_shifts: data.available_shifts,
+      // Diferenciais valem para cuidado E transporte, então não são zerados
+      // quando a pessoa deixa de oferecer um dos dois.
+      extras: data.extras,
 
       // Campos de cuidado: zerados se a pessoa deixar de oferecer cuidados,
       // para não sobrar preço velho aparecendo na busca.

@@ -69,7 +69,7 @@ export default async function CaregiverDashboardPage() {
         <div className="mb-8 flex flex-col md:flex-row md:items-end md:justify-between gap-4">
           <div>
             <h1 className="text-display-md text-balance">
-              Oi, <span className="gradient-text">{firstName}</span> 👋
+              Oi, <span className="gradient-text">{firstName}</span>
             </h1>
             <p className="mt-1 text-muted-foreground text-lg">
               {pendingCount > 0

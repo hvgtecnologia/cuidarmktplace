@@ -16,13 +16,27 @@ type PixCharge = {
   expiresAt: string | null
 }
 
+type Method = 'pix' | 'card' | 'boleto'
+
+const METHOD_OPTIONS: { value: Method; label: string; hint: string }[] = [
+  { value: 'pix',    label: 'Pix',    hint: 'Confirmação na hora' },
+  { value: 'card',   label: 'Cartão', hint: 'Crédito' },
+  { value: 'boleto', label: 'Boleto', hint: 'Compensa em 1–3 dias úteis' },
+]
+
+const METHOD_VERB: Record<Method, string> = {
+  pix: 'Pix',
+  card: 'cartão',
+  boleto: 'boleto',
+}
+
 const BRL = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
 const POLL_MS = 4000
 
 export function CheckoutPanel({ products }: { products: Product[] }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
-  const [method, setMethod] = useState<'card' | 'pix'>('pix')
+  const [method, setMethod] = useState<Method>('pix')
   const [pix, setPix] = useState<PixCharge | null>(null)
 
   /**
@@ -140,33 +154,25 @@ export function CheckoutPanel({ products }: { products: Product[] }) {
         <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-3">
           Forma de pagamento
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            aria-pressed={method === 'pix'}
-            onClick={() => setMethod('pix')}
-            className={`rounded-xl border-2 p-3 text-sm font-semibold transition-all ${
-              method === 'pix' ? 'border-primary bg-primary/5 text-primary' : 'border-border hover:border-primary/40'
-            }`}
-          >
-            Pix
-            <span className="block text-xs font-normal text-muted-foreground mt-0.5">
-              Confirmação na hora
-            </span>
-          </button>
-          <button
-            type="button"
-            aria-pressed={method === 'card'}
-            onClick={() => setMethod('card')}
-            className={`rounded-xl border-2 p-3 text-sm font-semibold transition-all ${
-              method === 'card' ? 'border-primary bg-primary/5 text-primary' : 'border-border hover:border-primary/40'
-            }`}
-          >
-            Cartão
-            <span className="block text-xs font-normal text-muted-foreground mt-0.5">
-              Crédito
-            </span>
-          </button>
+        <div className="grid grid-cols-3 gap-2">
+          {METHOD_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={method === opt.value}
+              onClick={() => setMethod(opt.value)}
+              className={`rounded-xl border-2 p-3 text-sm font-semibold transition-all ${
+                method === opt.value
+                  ? 'border-primary bg-primary/5 text-primary'
+                  : 'border-border hover:border-primary/40'
+              }`}
+            >
+              {opt.label}
+              <span className="block text-xs font-normal text-muted-foreground mt-0.5">
+                {opt.hint}
+              </span>
+            </button>
+          ))}
         </div>
       </div>
 
@@ -182,7 +188,7 @@ export function CheckoutPanel({ products }: { products: Product[] }) {
               disabled={isPending}
               onClick={() => checkout(product.code)}
             >
-              {isPending ? 'Aguarde…' : `Pagar com ${method === 'pix' ? 'Pix' : 'cartão'}`}
+              {isPending ? 'Aguarde…' : `Pagar com ${METHOD_VERB[method]}`}
             </Button>
           </div>
         ))}

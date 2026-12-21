@@ -34,11 +34,12 @@ export async function requireUser(): Promise<SessionProfile> {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('id, role, full_name, avatar_url, document')
-    .eq('id', user.id)
-    .single()
+  // document fica fora de profiles por GRANT de coluna; vem da view
+  // profile_contact, que só devolve a própria linha (ou tudo, se admin).
+  const [{ data: profile }, { data: contact }] = await Promise.all([
+    supabase.from('profiles').select('id, role, full_name, avatar_url').eq('id', user.id).single(),
+    supabase.from('profile_contact').select('document').eq('id', user.id).maybeSingle(),
+  ])
 
   return {
     id: user.id,
@@ -46,7 +47,7 @@ export async function requireUser(): Promise<SessionProfile> {
     full_name: profile?.full_name ?? null,
     avatar_url: profile?.avatar_url ?? null,
     email: user.email,
-    document: profile?.document ?? null,
+    document: (contact?.document as string | null) ?? null,
   }
 }
 

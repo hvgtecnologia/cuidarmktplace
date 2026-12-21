@@ -26,7 +26,7 @@ const API_KEY = process.env.ASAAS_API_KEY
 const WEBHOOK_TOKEN = process.env.ASAAS_WEBHOOK_TOKEN
 
 type AsaasCustomer = { id: string }
-type AsaasPayment = { id: string; invoiceUrl?: string | null }
+type AsaasPayment = { id: string; invoiceUrl?: string | null; bankSlipUrl?: string | null }
 type AsaasPixQrCode = { encodedImage?: string | null; payload?: string | null; expirationDate?: string | null }
 type AsaasErrorBody = { errors?: { description?: string }[] }
 
@@ -88,7 +88,7 @@ async function getOrCreateCustomer(input: ChargeInput): Promise<string> {
 
 export const asaasProvider: PaymentProvider = {
   name: 'asaas',
-  supports: ['card', 'pix'],
+  supports: ['card', 'pix', 'boleto'],
   requiresDocument: true,
 
   async createCharge(input: ChargeInput): Promise<ChargeResult> {
@@ -103,7 +103,10 @@ export const asaasProvider: PaymentProvider = {
       method: 'POST',
       body: JSON.stringify({
         customer: customerId,
-        billingType: input.method === 'pix' ? 'PIX' : 'CREDIT_CARD',
+        billingType:
+          input.method === 'pix' ? 'PIX'
+          : input.method === 'boleto' ? 'BOLETO'
+          : 'CREDIT_CARD',
         value: input.amountCents / 100,
         dueDate,
         description: input.description,
@@ -120,6 +123,15 @@ export const asaasProvider: PaymentProvider = {
         pixQrCode: qr.encodedImage ? `data:image/png;base64,${qr.encodedImage}` : null,
         pixCopyPaste: qr.payload ?? null,
         expiresAt: qr.expirationDate ? new Date(qr.expirationDate) : null,
+      }
+    }
+
+    if (input.method === 'boleto') {
+      // bankSlipUrl é o PDF do boleto; invoiceUrl é a fatura da Asaas, que
+      // também o exibe. Prefere-se o boleto direto, com a fatura de reserva.
+      return {
+        providerPaymentId: payment.id,
+        checkoutUrl: payment.bankSlipUrl ?? payment.invoiceUrl ?? null,
       }
     }
 

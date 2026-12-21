@@ -12,6 +12,10 @@ export default async function AdminFamiliesPage() {
   ])
 
   const items = families ?? []
+  // Telefone não vem mais embutido em profiles (GRANT por coluna). A view
+  // profile_contact devolve todos para o admin e só a própria linha para os
+  // demais, então esta consulta extra é segura por construção.
+  const contacts = await profiles.findContactsForAdmin(items.map((f) => f.id as string))
 
   return (
     <div className="p-8 lg:p-10 max-w-7xl mx-auto">
@@ -49,7 +53,7 @@ export default async function AdminFamiliesPage() {
                     <div className="font-semibold">{f.full_name}</div>
                   </div>
                 </td>
-                <td className="px-5 py-4 text-sm text-muted-foreground">{f.phone || '—'}</td>
+                <td className="px-5 py-4 text-sm text-muted-foreground">{contacts.get(f.id as string)?.phone || '—'}</td>
                 <td className="px-5 py-4 text-sm text-center">
                   <span className="inline-flex items-center gap-1.5">
                     <Icons.handHeart className="w-4 h-4 text-accent" />

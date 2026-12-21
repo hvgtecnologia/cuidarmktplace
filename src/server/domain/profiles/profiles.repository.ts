@@ -6,12 +6,47 @@ export async function findById(userId: string) {
   const supabase = createClient()
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, role, full_name, avatar_url, phone, bio_short, document')
+    // phone e document NÃO estão aqui: o GRANT por coluna em profiles os
+    // bloqueia para o role `authenticated`. Venham de findOwnContact().
+    .select('id, role, full_name, avatar_url, bio_short')
     .eq('id', userId)
     .maybeSingle()
 
   if (error) throw error
   return data
+}
+
+/**
+ * Telefone e CPF — do próprio usuário, ou de qualquer um se for admin.
+ *
+ * Lê a view profile_contact em vez da tabela: o GRANT por coluna fecha esses
+ * campos em profiles para todo mundo, e a view é o único caminho restante.
+ * Antes deste fechamento, um GET anônimo em /rest/v1/profiles devolvia nome,
+ * telefone e CPF de todos os cuidadores.
+ */
+export async function findOwnContact(userId: string) {
+  const supabase = createClient()
+  const { data, error } = await supabase
+    .from('profile_contact')
+    .select('id, phone, document')
+    .eq('id', userId)
+    .maybeSingle()
+
+  if (error) throw error
+  return data as { id: string; phone: string | null; document: string | null } | null
+}
+
+/** Contatos em lote, para as listagens do admin. A view já barra não-admin. */
+export async function findContactsForAdmin(ids: string[]) {
+  if (ids.length === 0) return new Map<string, { phone: string | null }>()
+  const supabase = createClient()
+  const { data, error } = await supabase
+    .from('profile_contact')
+    .select('id, phone')
+    .in('id', ids)
+
+  if (error) throw error
+  return new Map((data ?? []).map((r) => [r.id as string, { phone: r.phone as string | null }]))
 }
 
 export async function findRole(userId: string): Promise<UserRole | null> {
@@ -24,7 +59,7 @@ export async function findFamiliesForAdmin() {
   const supabase = createClient()
   const { data, error } = await supabase
     .from('profiles')
-    .select('id, full_name, phone, avatar_url, is_active, created_at')
+    .select('id, full_name, avatar_url, is_active, created_at')
     .eq('role', 'family')
     .order('created_at', { ascending: false })
     .limit(100)

@@ -1,4 +1,4 @@
-import { CARE_TAGS, SCHEDULES } from '@/constants/care-tags'
+import { CARE_TAGS, SCHEDULES, SETTLEMENT_METHODS } from '@/constants/care-tags'
 
 /**
  * Como um pedido anônimo é apresentado ao cuidador.
@@ -69,4 +69,14 @@ export function requestSummary(
   if (extra > 0) parts.push(`+${extra}`)
 
   return parts.length ? parts.join(' · ') : null
+}
+
+const SETTLEMENT_LABEL: Map<string, string> = new Map(
+  SETTLEMENT_METHODS.map((m) => [m.value, m.label])
+)
+
+/** Como a família combinou de pagar. Não é cobrança da plataforma. */
+export function settlementLabel(value: string | null | undefined): string {
+  if (!value) return 'Não informado'
+  return SETTLEMENT_LABEL.get(value) ?? value
 }

@@ -5,7 +5,7 @@ import { ChatPanel } from '@/components/chat/ChatPanel'
 import { MatchActions } from '@/app/caregiver/dashboard/MatchActions'
 import { MATCH_STATUS_META, type MatchStatus } from '@/lib/match-status'
 import {
-  requestTitle, regionLabel, sexLabel, careNeedLabel, scheduleLabel,
+  requestTitle, regionLabel, sexLabel, careNeedLabel, scheduleLabel, settlementLabel,
 } from '@/lib/match-request'
 import { requireRole } from '@/server/http/guards'
 import * as matchesRepo from '@/server/domain/matches/matches.repository'
@@ -65,13 +65,16 @@ export default async function CaregiverMatchConversationPage({ params }: { param
       <div className="flex-1 flex flex-col min-h-0">
         {/* Resumo do pedido — tudo que se pode saber sem identificar ninguém. */}
         <div className="border-b border-border/60 bg-muted/30 px-4 py-4 flex-shrink-0">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-2xl">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 max-w-3xl">
             <Fact label="Região">{region ?? 'Não informado'}</Fact>
             <Fact label="Quem recebe">
               {[sexo, request.age_range].filter(Boolean).join(' · ') || 'Não informado'}
             </Fact>
             <Fact label="Horários">
               {schedules.length ? schedules.map(scheduleLabel).join(', ') : 'A combinar'}
+            </Fact>
+            <Fact label="Pagamento combinado">
+              {settlementLabel(request.settlement_method)}
             </Fact>
           </div>
 

@@ -2,6 +2,7 @@ import * as caregiverRepo from '@/server/domain/caregivers/caregivers.repository
 import Link from 'next/link'
 import { Badge } from '@/components/ui/badge'
 import { VerificationMethodCell } from '@/components/admin/VerificationMethodCell'
+import * as profilesRepo from '@/server/domain/profiles/profiles.repository'
 import { Button } from '@/components/ui/button'
 import { Icons } from '@/components/icons'
 
@@ -30,6 +31,9 @@ const LEVEL_LABEL: Record<string, string> = {
 
 export default async function AdminCaregiversPage() {
   const items = (await caregiverRepo.findAllForAdmin(50)) ?? []
+  // Telefone saiu do embed: profiles tem GRANT por coluna e nem o admin lê
+  // phone direto da tabela. A view profile_contact é o caminho.
+  const contacts = await profilesRepo.findContactsForAdmin(items.map((c) => c.user_id as string))
   const byStatus = {
     approved: items.filter((c) => c.verification_status === 'approved').length,
     pending: items.filter((c) => c.verification_status === 'pending').length,
@@ -101,7 +105,7 @@ export default async function AdminCaregiversPage() {
                           {c.is_pro && <Badge variant="outline" className="ml-1.5 text-[9px] px-1 py-0 bg-primary/10 text-primary border-primary/30">PRO</Badge>}
                           {c.is_featured && <Badge variant="outline" className="ml-1.5 text-[9px] px-1 py-0 bg-highlight/20 text-foreground border-highlight">DESTAQUE</Badge>}
                         </Link>
-                        <div className="text-xs text-muted-foreground">{prof?.phone || '—'}</div>
+                        <div className="text-xs text-muted-foreground">{contacts.get(c.user_id as string)?.phone || '—'}</div>
                       </div>
                     </div>
                   </td>
